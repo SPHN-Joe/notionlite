@@ -120,6 +120,10 @@ body.dark .kpi.alert{background:#3a2522;border-color:#6b3a33}
 .ttabs{display:flex;gap:6px;overflow-x:auto;margin:10px 0 2px;padding-bottom:2px}
 .ttabs button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:7px 12px;font-size:13px;white-space:nowrap}
 .ttabs button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.tcats{display:flex;gap:6px;overflow-x:auto;margin:6px 0 4px;padding-bottom:4px;scrollbar-width:none}
+.tcats::-webkit-scrollbar{display:none}
+.tcats button{flex:0 0 auto;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:0;background:var(--blue-bg);color:var(--ink);border-radius:8px;padding:7px 11px;font-size:12.5px}
+.tcats button.on{background:var(--accent);color:#fff}
 .tdone-toggle{border:0;background:none;color:var(--muted);padding:12px 2px 4px;font-size:12px;font-weight:600}
 .tempty{padding:14px 2px}
 .page-tasks{margin:22px 0 4px;padding-top:0;border-top:0}
@@ -478,9 +482,9 @@ async function removePage(id){const p=pageById(id);if(!confirm('Delete "'+p.titl
 /* v15: task-first design — compact one-line rows instead of big cards. */
 const TASK_NEXT={'To do':'In progress','In progress':'Done','Done':'To do'};
 const PRIO_RANK={High:0,Medium:1,Low:2};
-const BUCKETS=[['overdue','⚠️ เลยกำหนด'],['today','📌 วันนี้'],['week','7 วันข้างหน้า'],['later','ภายหลัง'],['none','ไม่มีวันกำหนด']];
+const BUCKETS=[['overdue','⚠️ เลยกำหนด'],['today','📌 วันนี้'],['week','7 วันข้างหน้า'],['other','งานอื่นๆ']];
 function addDaysTo(iso,n){const d=new Date(iso+'T00:00:00');d.setDate(d.getDate()+n);return isoOf(d.getFullYear(),d.getMonth(),d.getDate());}
-function dueBucket(t){const today=localISODate();if(!t.dueDate)return 'none';if(t.dueDate<today)return 'overdue';if(t.dueDate===today)return 'today';if(t.dueDate<=addDaysTo(today,7))return 'week';return 'later';}
+function dueBucket(t){const today=localISODate();if(!t.dueDate)return 'other';if(t.dueDate<today)return 'overdue';if(t.dueDate===today)return 'today';if(t.dueDate<=addDaysTo(today,7))return 'week';return 'other';}
 function dueLabel(iso){const today=localISODate();if(iso===today)return 'วันนี้';if(iso===addDaysTo(today,1))return 'พรุ่งนี้';if(iso===addDaysTo(today,-1))return 'เมื่อวาน';
   const d=new Date(iso+'T00:00:00');return Number.isNaN(d.valueOf())?iso:d.toLocaleDateString('th-TH',{day:'numeric',month:'short',year:d.getFullYear()===new Date().getFullYear()?undefined:'2-digit'});}
 function taskSort(a,b){const o={'In progress':0,'To do':1,'Done':2};
@@ -549,53 +553,46 @@ function quickAdd(pageId,after){
 }
 function kpiTiles(){
   const s=taskStats(),k=el('div','kpis');
-  [['overdue','เลยกำหนด',s.overdue,s.overdue?'alert':''],['today','วันนี้',s.today,s.today?'warn':''],['doing','กำลังทำ',s.doing,''],['open','ค้างทั้งหมด',s.open,'']].forEach(([tab,label,n,cls])=>{
+  [['overdue','เลยกำหนด',s.overdue,s.overdue?'alert':''],['today','วันนี้',s.today,s.today?'warn':''],['doing','กำลังทำ',s.doing,''],['open','ค้างทั้งหมด',s.open,'']].forEach(([key,label,n,cls])=>{
     const b=el('button','kpi '+cls);b.type='button';b.innerHTML='<b>'+n+'</b><span>'+safe(label)+'</span>';
-    b.onclick=()=>{S.taskTab=tab==='doing'?'doing':'open';S.taskFilter='__all';navigate('tasks');};k.append(b);});
+    b.onclick=()=>{S.taskTab=key==='doing'?'doing':'open';S.taskFilter='__all';renderTasksRefresh();};k.append(b);});
   return k;
 }
-function renderTasks(c){
-  heading(c,'Track your work','Tasks',button('＋ รายละเอียด',()=>openTaskModal(null,S.taskFilter&&!S.taskFilter.startsWith('__')?S.taskFilter:''),'btn small'));
+/** The full task list with its categories, used on Home and on Tasks. */
+function renderTaskBoard(c){
   const pageScope=S.taskFilter&&!S.taskFilter.startsWith('__')&&pageById(S.taskFilter)?S.taskFilter:'';
   c.append(quickAdd(pageScope,renderTasksRefresh));
   const inScope=S.tasks.filter(t=>!S.taskFilter||S.taskFilter==='__all'||(S.taskFilter==='__none'?!(t.pageId&&pageById(t.pageId)):t.pageId===S.taskFilter));
   const tab=S.taskTab||'open';
   const tabs=el('div','ttabs');
   [['open','ค้างอยู่',inScope.filter(t=>t.status!=='Done').length],['doing','กำลังทำ',inScope.filter(t=>t.status==='In progress').length],['done','เสร็จแล้ว',inScope.filter(t=>t.status==='Done').length],['all','ทั้งหมด',inScope.length]].forEach(([k,l,n])=>{
-    const b=el('button',k===tab?'on':'',l+' '+n);b.type='button';b.onclick=()=>{S.taskTab=k;render();};tabs.append(b);});
+    const b=el('button',k===tab?'on':'',l+' '+n);b.type='button';b.onclick=()=>{S.taskTab=k;renderTasksRefresh();};tabs.append(b);});
   c.append(tabs);
-  const filter=el('div','lane-filter');filter.append(el('span','hint','หน้า:'));
-  const fsel=el('select');fsel.add(new Option('ทุกหน้า','__all'));fsel.add(new Option('ไม่ได้ผูกกับหน้า','__none'));
-  S.pages.slice().sort((a,b)=>a.title.localeCompare(b.title)).forEach(p=>{if(S.tasks.some(t=>t.pageId===p.id))fsel.add(new Option((p.icon||'📄')+' '+p.title,p.id));});
-  fsel.value=Array.from(fsel.options).some(o=>o.value===S.taskFilter)?S.taskFilter:'__all';
-  fsel.onchange=()=>{S.taskFilter=fsel.value;render();};filter.append(fsel);c.append(filter);
-  const showPage=fsel.value==='__all';
+  // Categories = pages, as tap chips (no dropdown).
+  const cats=el('div','tcats');
+  const openCount=f=>S.tasks.filter(t=>t.status!=='Done'&&f(t)).length;
+  const chip=(value,label,n)=>{const b=el('button',(S.taskFilter||'__all')===value?'on':'',label+(n?' · '+n:''));b.type='button';
+    b.onclick=()=>{S.taskFilter=value;renderTasksRefresh();};cats.append(b);};
+  chip('__all','ทุกหมวด',0);
+  S.pages.filter(p=>S.tasks.some(t=>t.pageId===p.id)).sort((a,b)=>openCount(t=>t.pageId===b.id)-openCount(t=>t.pageId===a.id)||a.title.localeCompare(b.title))
+    .forEach(p=>chip(p.id,(p.icon||'📄')+' '+(p.title||'Untitled'),openCount(t=>t.pageId===p.id)));
+  if(S.tasks.some(t=>!(t.pageId&&pageById(t.pageId))))chip('__none','ไม่มีหมวด',openCount(t=>!(t.pageId&&pageById(t.pageId))));
+  c.append(cats);
+  const showPage=(S.taskFilter||'__all')==='__all';
   let list;
   if(tab==='done')list=renderTaskList(inScope.filter(t=>t.status==='Done'),{showPage,after:renderTasksRefresh,doneOpen:true,empty:'ยังไม่มีงานที่เสร็จ'});
   else if(tab==='doing')list=renderTaskList(inScope.filter(t=>t.status==='In progress'),{group:true,showPage,after:renderTasksRefresh,includeDone:false,empty:'ไม่มีงานที่กำลังทำ'});
   else list=renderTaskList(inScope,{group:true,showPage,after:renderTasksRefresh,includeDone:tab==='all',doneKey:'board',empty:'ไม่มีงานค้าง 🎉'});
   c.append(list);
 }
-/** This page's tasks, at the top of the page. Redraws only itself, never the text editor. */
-function renderPageTasks(p,host){
-  const wrap=host||el('section','page-tasks');wrap.replaceChildren();wrap.id='pageTasks';
-  const mine=S.tasks.filter(t=>t.pageId===p.id);
-  const openN=mine.filter(t=>t.status!=='Done').length;
-  const head=el('div','page-tasks-head');head.append(el('h2','','☑ Tasks'),el('span','hint',openN+' ค้าง · '+(mine.length-openN)+' เสร็จ'));
-  wrap.append(head);
-  const again=()=>renderPageTasks(p,wrap);
-  wrap.append(quickAdd(p.id,again));
-  wrap.append(renderTaskList(mine,{showPage:false,after:again,doneKey:'page-'+p.id,empty:'ยังไม่มีงานในหน้านี้'}));
-  return wrap;
+function renderTasks(c){
+  heading(c,'Track your work','Tasks',button('＋ รายละเอียด',()=>openTaskModal(null,S.taskFilter&&!S.taskFilter.startsWith('__')?S.taskFilter:''),'btn small'));
+  c.append(kpiTiles());renderTaskBoard(c);
 }
 function renderHome(c){
   heading(c,'สวัสดี 👋','งานของคุณ',button('＋ New page',()=>addPage(''),'btn small'));
   c.append(kpiTiles());
-  c.append(quickAdd('',()=>render()));
-  const focus=S.tasks.filter(t=>t.status!=='Done'&&(t.status==='In progress'||['overdue','today','week'].includes(dueBucket(t))));
-  c.append(el('h2','section-heading','ต้องโฟกัส'));
-  c.append(renderTaskList(focus,{group:true,showPage:true,after:()=>render(),includeDone:false,empty:'ไม่มีงานเร่งด่วนใน 7 วันนี้ 🎉'}));
-  const more=button('ดูงานทั้งหมด →',()=>{S.taskTab='open';S.taskFilter='__all';navigate('tasks');},'btn small');more.style.marginTop='10px';c.append(more);
+  renderTaskBoard(c);
   c.append(el('h2','section-heading','Pages'));
   const list=el('div','page-list');
   S.pages.filter(p=>!p.parentId).sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).forEach(p=>{
@@ -606,7 +603,7 @@ function renderHome(c){
   if(!list.children.length)list.append(el('div','hint tempty','ยังไม่มีหน้า'));
   c.append(list);
 }
-function renderTasksRefresh(){if(S.view==='tasks')render();}
+function renderTasksRefresh(){if(S.view==='tasks'||S.view==='home'){const sc=$('content').scrollTop;render();$('content').scrollTop=sc;}}
 function openTaskModal(task=null,linkedPage=''){const root=$('modalRoot');root.replaceChildren();const bg=el('div','modal-back');const modal=el('div','modal');const h=el('h2','',task?'Edit task':'New task');modal.append(h);const form=el('form');const field=(label,type,value,options)=>{const wrap=el('div','formfield');wrap.append(el('label','',label));const inp=el(options?'select':'input');if(options)options.forEach(v=>inp.add(new Option(v,v)));else inp.type=type;inp.value=value||'';if(type==='text')inp.required=true;wrap.append(inp);form.append(wrap);return inp;};const title=field('Task title','text',task?.title||'');const stat=field('Status','',task?.status||'To do',['To do','In progress','Done']);const priority=field('Priority','',task?.priority||'Medium',['Low','Medium','High']);const due=field('Due date / Deadline','date',task?.dueDate||'');enhanceSelect(stat);enhanceSelect(priority);
 if(MOBILE_EDITOR){due.type='text';due.readOnly=true;due.placeholder='แตะเพื่อเลือกวันที่';const dwrap=due.parentNode,row=el('div','due-row');dwrap.insertBefore(row,due);row.append(due);
   const clear=button('ล้าง',()=>{due.value='';dwrap.querySelector('.mention-pop')?.remove();},'btn small');clear.type='button';row.append(clear);
