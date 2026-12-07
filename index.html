@@ -101,6 +101,8 @@ body.dark .kpi.alert{background:#3a2522;border-color:#6b3a33}
 .qadd input{flex:1 1 160px;min-width:0;border:1px solid var(--line);border-radius:9px;padding:10px 12px;background:var(--card);color:var(--ink);font-size:16px}
 .qbtn{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;height:42px;min-width:42px;padding:0 12px}
 .qbtn.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+.qimp{font-weight:800;color:var(--muted)}.qimp.on{background:#fdf0ee;border-color:#e7b4ad;color:#c0392b}
+body.dark .qimp.on{background:#3a2522;border-color:#6b3a33}
 .qdue{border:0;background:var(--blue-bg);color:var(--ink);border-radius:6px;padding:4px 8px;font-size:12px}
 .tlist{margin-top:4px}
 .tgroup{font-size:12px;font-weight:700;color:var(--muted);padding:14px 2px 4px;border-bottom:1px solid var(--line)}
@@ -533,10 +535,13 @@ function renderTaskList(tasks,o){
   return box;
 }
 /** Type a task and press Enter. "@" picks a deadline. */
-function quickAdd(pageId,after){
-  const box=el('form','qadd');let due='';
+function quickAdd(pageId,after,startImportant){
+  const box=el('form','qadd');let due='',important=!!startImportant;
   const inp=el('input');inp.placeholder='＋ เพิ่มงาน… (พิมพ์ @ ใส่วันกำหนด)';inp.setAttribute('enterkeyhint','done');inp.setAttribute('aria-label','เพิ่มงานใหม่');
   const cal=el('button','qbtn','📅');cal.type='button';cal.title='วันกำหนด';
+  const imp=el('button','qbtn qimp','‼');imp.type='button';imp.title='สำคัญ';imp.setAttribute('aria-label','ตั้งเป็นงานสำคัญ');
+  const syncImp=()=>{imp.classList.toggle('on',important);imp.setAttribute('aria-pressed',String(important));};syncImp();
+  imp.onclick=()=>{important=!important;syncImp();inp.focus();};
   const add=el('button','qbtn primary','เพิ่ม');add.type='submit';
   const chip=el('button','qdue');chip.type='button';chip.hidden=true;chip.title='ลบวันกำหนด';
   chip.onclick=()=>{due='';chip.hidden=true;};
@@ -545,11 +550,11 @@ function quickAdd(pageId,after){
   attachAtDate(inp,setDue);
   box.onsubmit=async e=>{e.preventDefault();const title=inp.value.trim();if(!title){inp.focus();return;}
     add.disabled=true;
-    try{const t=await api('upsertTask',{title,status:'To do',priority:'Medium',dueDate:due,pageId:pageId||''});
+    try{const t=await api('upsertTask',{title,status:'To do',priority:important?'High':'Medium',dueDate:due,pageId:pageId||''});
       S.tasks.push(t);after();notify('เพิ่มงานแล้ว');
       const next=document.querySelector('.qadd input');if(next)next.focus(); // keep adding quickly
     }catch(err){error(err);add.disabled=false;}};
-  box.append(inp,cal,add,chip);return box;
+  box.append(inp,cal,imp,add,chip);return box;
 }
 function kpiTiles(){
   const s=taskStats(),k=el('div','kpis');
@@ -561,11 +566,12 @@ function kpiTiles(){
 /** The full task list with its categories, used on Home and on Tasks. */
 function renderTaskBoard(c){
   const pageScope=S.taskFilter&&!S.taskFilter.startsWith('__')&&pageById(S.taskFilter)?S.taskFilter:'';
-  c.append(quickAdd(pageScope,renderTasksRefresh));
+  const tab0=S.taskTab||'open';
+  c.append(quickAdd(pageScope,renderTasksRefresh,tab0==='important'));
   const inScope=S.tasks.filter(t=>!S.taskFilter||S.taskFilter==='__all'||(S.taskFilter==='__none'?!(t.pageId&&pageById(t.pageId)):t.pageId===S.taskFilter));
   const tab=S.taskTab||'open';
   const tabs=el('div','ttabs');
-  [['open','ค้างอยู่',inScope.filter(t=>t.status!=='Done').length],['doing','กำลังทำ',inScope.filter(t=>t.status==='In progress').length],['done','เสร็จแล้ว',inScope.filter(t=>t.status==='Done').length],['all','ทั้งหมด',inScope.length]].forEach(([k,l,n])=>{
+  [['open','ค้างอยู่',inScope.filter(t=>t.status!=='Done').length],['important','‼ สำคัญ',inScope.filter(t=>t.status!=='Done'&&t.priority==='High').length],['doing','กำลังทำ',inScope.filter(t=>t.status==='In progress').length],['done','เสร็จแล้ว',inScope.filter(t=>t.status==='Done').length],['all','ทั้งหมด',inScope.length]].forEach(([k,l,n])=>{
     const b=el('button',k===tab?'on':'',l+' '+n);b.type='button';b.onclick=()=>{S.taskTab=k;renderTasksRefresh();};tabs.append(b);});
   c.append(tabs);
   // Categories = pages, as tap chips (no dropdown).
@@ -582,6 +588,7 @@ function renderTaskBoard(c){
   let list;
   if(tab==='done')list=renderTaskList(inScope.filter(t=>t.status==='Done'),{showPage,after:renderTasksRefresh,doneOpen:true,empty:'ยังไม่มีงานที่เสร็จ'});
   else if(tab==='doing')list=renderTaskList(inScope.filter(t=>t.status==='In progress'),{group:true,showPage,after:renderTasksRefresh,includeDone:false,empty:'ไม่มีงานที่กำลังทำ'});
+  else if(tab==='important')list=renderTaskList(inScope.filter(t=>t.status!=='Done'&&t.priority==='High'),{group:true,showPage,after:renderTasksRefresh,includeDone:false,empty:'ไม่มีงานสำคัญค้างอยู่ — กด ‼ ตอนเพิ่มงานเพื่อตั้งเป็นงานสำคัญ'});
   else list=renderTaskList(inScope,{group:true,showPage,after:renderTasksRefresh,includeDone:tab==='all',doneKey:'board',empty:'ไม่มีงานค้าง 🎉'});
   c.append(list);
 }
